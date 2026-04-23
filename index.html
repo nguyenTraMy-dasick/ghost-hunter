@@ -1,0 +1,339 @@
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font-mono, monospace); }
+  #app { padding: 1rem 0; }
+  #header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+  #title-block h2 { font-size: 15px; font-weight: 500; color: var(--color-text-primary); letter-spacing: 0.05em; }
+  #title-block p { font-size: 11px; color: var(--color-text-secondary); margin-top: 2px; }
+  #legend { display: flex; gap: 16px; font-size: 11px; color: var(--color-text-secondary); }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+  #stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 1rem; }
+  .stat { background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 10px 12px; }
+  .stat-label { font-size: 10px; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: 0.08em; }
+  .stat-value { font-size: 20px; font-weight: 500; color: var(--color-text-primary); margin-top: 2px; }
+  .stat-value.danger { color: #E24B4A; }
+  #canvas-wrap { border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); overflow: hidden; background: #0a0c10; position: relative; }
+  #canvas { display: block; width: 100%; }
+  #controls { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  #controls button { font-family: var(--font-mono); font-size: 12px; }
+  #spawn-zombie { color: #E24B4A; border-color: #E24B4A44; }
+  #kill-selected { color: #639922; border-color: #63992244; }
+  #info-bar { font-size: 11px; color: var(--color-text-secondary); margin-top: 8px; padding: 8px 10px; background: var(--color-background-secondary); border-radius: var(--border-radius-md); min-height: 32px; font-family: var(--font-mono); }
+  #process-list { margin-top: 10px; border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); overflow: hidden; }
+  .pl-header { display: grid; grid-template-columns: 60px 1fr 80px 80px 70px; font-size: 10px; color: var(--color-text-secondary); padding: 6px 10px; background: var(--color-background-secondary); border-bottom: 0.5px solid var(--color-border-tertiary); letter-spacing: 0.06em; text-transform: uppercase; }
+  .pl-row { display: grid; grid-template-columns: 60px 1fr 80px 80px 70px; font-size: 11px; padding: 5px 10px; border-bottom: 0.5px solid var(--color-border-tertiary); cursor: pointer; transition: background 0.1s; color: var(--color-text-primary); }
+  .pl-row:last-child { border-bottom: none; }
+  .pl-row:hover { background: var(--color-background-secondary); }
+  .pl-row.selected { background: rgba(55, 138, 221, 0.08); }
+  .pl-row.zombie { color: #E24B4A; }
+  .pl-row.zombie .status-badge { background: rgba(226,75,74,0.15); color: #E24B4A; }
+  .status-badge { font-size: 9px; padding: 2px 6px; border-radius: 10px; background: rgba(99,153,34,0.15); color: #639922; display: inline-block; }
+  .pl-pid { color: var(--color-text-secondary); }
+  .pl-name { font-weight: 500; }
+</style>
+
+<div id="app">
+  <h2 class="sr-only" style="position:absolute;left:-9999px">Ghost Hunter — OS Process Visualizer</h2>
+  <div id="header">
+    <div id="title-block">
+      <h2>Ghost Hunter</h2>
+      <p>OS Process Visualizer — simulated environment</p>
+    </div>
+    <div id="legend">
+      <div class="legend-item"><div class="legend-dot" style="background:#378ADD"></div>running</div>
+      <div class="legend-dot" style="background:#639922;border-radius:50%"></div>
+      <div class="legend-item" style="margin-left:-10px"><div class="legend-dot" style="background:#639922"></div>sleeping</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#E24B4A;clip-path:polygon(50% 0,61%35%,98%35%,68%57%,79%91%,50%70%,21%91%,32%57%,2%35%,39%35%)"></div>zombie</div>
+    </div>
+  </div>
+
+  <div id="stats">
+    <div class="stat"><div class="stat-label">Total</div><div class="stat-value" id="s-total">0</div></div>
+    <div class="stat"><div class="stat-label">Running</div><div class="stat-value" id="s-running">0</div></div>
+    <div class="stat"><div class="stat-label">Sleeping</div><div class="stat-value" id="s-sleep">0</div></div>
+    <div class="stat"><div class="stat-label">Zombies</div><div class="stat-value danger" id="s-zombie">0</div></div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="canvas" height="300"></canvas>
+  </div>
+
+  <div id="controls">
+    <button onclick="spawnProcess()">+ spawn process</button>
+    <button id="spawn-zombie" onclick="spawnZombie()">+ spawn zombie</button>
+    <button id="kill-selected" onclick="killSelected()">kill selected ↗</button>
+    <button onclick="sendPrompt('Zombie process là gì? Giải thích như tôi 10 tuổi, và tại sao chúng nguy hiểm cho hệ thống?')">giải thích zombie process ↗</button>
+  </div>
+
+  <div id="info-bar">← Nhấn vào một node để xem thông tin process</div>
+
+  <div id="process-list">
+    <div class="pl-header">
+      <span>PID</span><span>NAME</span><span>CPU%</span><span>MEM%</span><span>STATUS</span>
+    </div>
+    <div id="pl-body"></div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+canvas.width = canvas.parentElement.clientWidth || 640;
+canvas.height = 300;
+
+const W = canvas.width, H = canvas.height;
+
+const PROCESS_NAMES = ['chrome','node','python3','systemd','bash','nginx','postgres','redis','docker','vim','ssh','git','curl','grep','find','top','htop','sleep','cron','sshd','mysqld','mongod','rabbitmq','kafka','zookeeper','elasticsearch','logstash','kibana','prometheus','grafana'];
+
+let processes = [];
+let selectedPid = null;
+let time = 0;
+
+function rnd(a,b){ return a + Math.random()*(b-a); }
+function rndInt(a,b){ return Math.floor(rnd(a,b+1)); }
+
+function createProcess(forceZombie=false){
+  const status = forceZombie ? 'zombie' : (Math.random()<0.3 ? 'running' : 'sleeping');
+  return {
+    pid: rndInt(1000,99999),
+    name: PROCESS_NAMES[rndInt(0,PROCESS_NAMES.length-1)] + (rndInt(0,1)?'':': worker'),
+    status,
+    cpu: status==='zombie' ? 0 : rnd(0, status==='running'?85:15),
+    mem: rnd(0.1, status==='zombie'?0.5:12),
+    x: rnd(40, W-40),
+    y: rnd(40, H-40),
+    vx: rnd(-0.4,0.4),
+    vy: rnd(-0.4,0.4),
+    r: status==='zombie' ? 14 : rnd(8,18),
+    phase: Math.random()*Math.PI*2,
+    alive: true,
+    dying: false,
+    dyingAlpha: 1,
+    parent: null,
+  };
+}
+
+function init(){
+  processes = [];
+  for(let i=0;i<18;i++) processes.push(createProcess());
+  for(let i=0;i<3;i++) processes.push(createProcess(true));
+  // set parents for zombies
+  processes.filter(p=>p.status==='zombie').forEach(z=>{
+    const parents = processes.filter(p=>p.status!=='zombie');
+    if(parents.length) z.parent = parents[rndInt(0,parents.length-1)].pid;
+  });
+}
+
+function drawGhost(x,y,r,alpha,wobble){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const t = time*0.03 + wobble;
+  const w = r*1.5;
+  ctx.beginPath();
+  ctx.moveTo(x-w/2, y);
+  ctx.bezierCurveTo(x-w/2, y-r*1.4, x+w/2, y-r*1.4, x+w/2, y);
+  const bumps = 3;
+  const bw = w/bumps;
+  for(let i=0;i<bumps;i++){
+    const bx = x + w/2 - i*bw;
+    const by = y + r*0.6 + Math.sin(t + i*1.2)*r*0.2;
+    ctx.quadraticCurveTo(bx - bw*0.25, y + r*1.0, bx - bw*0.5, by);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#E24B4A';
+  ctx.fill();
+  ctx.strokeStyle = '#F09595';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // eyes
+  ctx.fillStyle = '#0a0c10';
+  const ey = y - r*0.3;
+  ctx.beginPath(); ctx.ellipse(x-r*0.3, ey, r*0.18, r*0.22, 0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+r*0.3, ey, r*0.18, r*0.22, 0,0,Math.PI*2); ctx.fill();
+  // glow pupils
+  ctx.fillStyle = '#FF6B6B';
+  ctx.beginPath(); ctx.ellipse(x-r*0.3, ey, r*0.07, r*0.09, 0,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+r*0.3, ey, r*0.07, r*0.09, 0,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawProcess(p){
+  if(!p.alive && p.dyingAlpha<=0) return;
+  ctx.save();
+  if(p.dying){ ctx.globalAlpha = p.dyingAlpha; }
+  const pulse = Math.sin(time*0.05 + p.phase)*0.15 + 0.85;
+  const isSelected = p.pid === selectedPid;
+
+  if(p.status==='zombie'){
+    drawGhost(p.x, p.y, p.r*pulse, p.dying?p.dyingAlpha:1, p.phase);
+    if(isSelected){
+      ctx.strokeStyle = '#F09595'; ctx.lineWidth = 2; ctx.setLineDash([3,3]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r*1.8, 0, Math.PI*2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  } else {
+    const r = p.r * pulse;
+    const color = p.status==='running' ? '#378ADD' : '#639922';
+    const glow = p.status==='running' ? 'rgba(55,138,221,0.2)' : 'rgba(99,153,34,0.2)';
+    // glow ring
+    ctx.beginPath(); ctx.arc(p.x, p.y, r*1.6, 0, Math.PI*2);
+    ctx.fillStyle = glow; ctx.fill();
+    // main dot
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI*2);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = p.status==='running' ? '#85B7EB' : '#97C459';
+    ctx.lineWidth = 1; ctx.stroke();
+    // selected ring
+    if(isSelected){
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([4,3]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, r+8, 0, Math.PI*2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // cpu activity dots
+    if(p.status==='running' && p.cpu>20){
+      const dotCount = Math.ceil(p.cpu/25);
+      for(let d=0;d<dotCount;d++){
+        const angle = (time*0.04 + d*(Math.PI*2/dotCount) + p.phase);
+        const dr = r+5; const dx = p.x+Math.cos(angle)*dr; const dy = p.y+Math.sin(angle)*dr;
+        ctx.beginPath(); ctx.arc(dx,dy,2,0,Math.PI*2);
+        ctx.fillStyle = '#B5D4F4'; ctx.fill();
+      }
+    }
+  }
+  // pid label
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.font = '9px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(p.pid, p.x, p.y + p.r + 13);
+  ctx.restore();
+}
+
+function drawParentLines(){
+  processes.filter(p=>p.status==='zombie'&&p.parent&&p.alive).forEach(z=>{
+    const parent = processes.find(p=>p.pid===z.parent&&p.alive);
+    if(!parent) return;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(226,75,74,0.25)';
+    ctx.lineWidth = 1; ctx.setLineDash([4,5]);
+    ctx.beginPath(); ctx.moveTo(parent.x,parent.y); ctx.lineTo(z.x,z.y); ctx.stroke();
+    ctx.setLineDash([]); ctx.restore();
+  });
+}
+
+function drawGrid(){
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 0.5;
+  for(let x=0;x<W;x+=40){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for(let y=0;y<H;y+=40){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+  ctx.restore();
+}
+
+function update(){
+  time++;
+  processes.forEach(p=>{
+    if(p.dying){
+      p.dyingAlpha -= 0.04;
+      if(p.dyingAlpha<=0){ p.alive=false; p.dyingAlpha=0; }
+      return;
+    }
+    if(!p.alive) return;
+    p.x += p.vx + Math.sin(time*0.01+p.phase)*0.3;
+    p.y += p.vy + Math.cos(time*0.008+p.phase)*0.2;
+    if(p.x<p.r){p.x=p.r;p.vx=Math.abs(p.vx);}
+    if(p.x>W-p.r){p.x=W-p.r;p.vx=-Math.abs(p.vx);}
+    if(p.y<p.r){p.y=p.r;p.vy=Math.abs(p.vy);}
+    if(p.y>H-p.r){p.y=H-p.r;p.vy=-Math.abs(p.vy);}
+    // randomize cpu/mem slightly
+    if(p.status==='running') p.cpu = Math.max(0,Math.min(99, p.cpu + rnd(-2,2)));
+  });
+  // cleanup dead
+  if(processes.filter(p=>p.alive).length < 8) spawnProcess();
+}
+
+function render(){
+  ctx.clearRect(0,0,W,H);
+  drawGrid();
+  drawParentLines();
+  processes.forEach(drawProcess);
+  updateStats();
+  updateList();
+}
+
+function loop(){ update(); render(); requestAnimationFrame(loop); }
+
+function updateStats(){
+  const alive = processes.filter(p=>p.alive);
+  document.getElementById('s-total').textContent = alive.length;
+  document.getElementById('s-running').textContent = alive.filter(p=>p.status==='running').length;
+  document.getElementById('s-sleep').textContent = alive.filter(p=>p.status==='sleeping').length;
+  document.getElementById('s-zombie').textContent = alive.filter(p=>p.status==='zombie').length;
+}
+
+let lastListUpdate = 0;
+function updateList(){
+  if(time - lastListUpdate < 30) return;
+  lastListUpdate = time;
+  const alive = processes.filter(p=>p.alive).slice(0,12);
+  document.getElementById('pl-body').innerHTML = alive.map(p=>`
+    <div class="pl-row ${p.status==='zombie'?'zombie':''} ${p.pid===selectedPid?'selected':''}" onclick="selectProcess(${p.pid})">
+      <span class="pl-pid">${p.pid}</span>
+      <span class="pl-name">${p.name.substring(0,22)}</span>
+      <span>${p.status==='zombie'?'—':p.cpu.toFixed(1)+'%'}</span>
+      <span>${p.mem.toFixed(1)}%</span>
+      <span><span class="status-badge">${p.status}</span></span>
+    </div>`).join('');
+}
+
+function selectProcess(pid){
+  selectedPid = pid;
+  const p = processes.find(x=>x.pid===pid&&x.alive);
+  if(!p) return;
+  const parentInfo = p.parent ? ` | parent PID: ${p.parent}` : '';
+  const extra = p.status==='zombie' ? ' ⚠ Dead process awaiting parent wait() call' : '';
+  document.getElementById('info-bar').textContent = `PID ${p.pid} | ${p.name} | ${p.status.toUpperCase()} | CPU: ${p.status==='zombie'?'0%':p.cpu.toFixed(1)+'%'} | MEM: ${p.mem.toFixed(1)}%${parentInfo}${extra}`;
+}
+
+function spawnProcess(){
+  if(processes.filter(p=>p.alive).length >= 35) return;
+  const p = createProcess(false);
+  processes.push(p);
+}
+
+function spawnZombie(){
+  if(processes.filter(p=>p.alive).length >= 35) return;
+  const z = createProcess(true);
+  const parents = processes.filter(p=>p.alive && p.status!=='zombie');
+  if(parents.length) z.parent = parents[rndInt(0,parents.length-1)].pid;
+  processes.push(z);
+  document.getElementById('info-bar').textContent = `🔴 Zombie spawned: PID ${z.pid} — parent PID ${z.parent||'?'}. Process đã chết nhưng chưa được parent gọi wait()!`;
+}
+
+function killSelected(){
+  if(!selectedPid) { document.getElementById('info-bar').textContent = '⚠ Chọn một process trước khi kill.'; return; }
+  const p = processes.find(x=>x.pid===selectedPid&&x.alive);
+  if(!p){ document.getElementById('info-bar').textContent = '⚠ Process không còn tồn tại.'; return; }
+  if(p.status==='zombie'){ document.getElementById('info-bar').textContent = `⚠ Zombie PID ${p.pid} không thể bị kill — nó đã chết rồi! Cần kill parent (PID ${p.parent||'?'}) để giải phóng.`; return; }
+  p.dying = true;
+  document.getElementById('info-bar').textContent = `✓ Đã kill PID ${p.pid} (${p.name}). Process đang biến mất...`;
+  selectedPid = null;
+}
+
+canvas.addEventListener('click', e=>{
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const mx = (e.clientX - rect.left)*scaleX;
+  const my = (e.clientY - rect.top)*(canvas.height/rect.height);
+  let hit = null;
+  processes.filter(p=>p.alive&&!p.dying).forEach(p=>{
+    const d = Math.hypot(mx-p.x, my-p.y);
+    if(d < p.r+12) hit = p;
+  });
+  if(hit) selectProcess(hit.pid);
+});
+
+init();
+loop();
+</script>
